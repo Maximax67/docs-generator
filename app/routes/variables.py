@@ -31,7 +31,6 @@ from app.services.variables import build_overrides_map, get_variable_overrides
 from app.utils.paginate import paginate
 from app.constants import DEFAULT_VARIABLE_ORDER
 
-
 router = APIRouter(prefix="/variables", tags=["variables"])
 
 common_responses: dict[int | str, dict[str, Any]] = {
@@ -369,6 +368,53 @@ async def update_variables_schema(
 
     return DetailResponse(
         detail=f"Schema updated: {created_count} created, {updated_count} updated"
+    )
+
+
+@router.delete(
+    "/schema",
+    response_model=DetailResponse,
+    responses={
+        **common_responses,
+        400: {
+            "description": "Invalid scope",
+            "content": {"application/json": {"example": {"detail": "Invalid scope"}}},
+        },
+    },
+    dependencies=[Depends(require_admin)],
+)
+@limiter.limit("10/minute")
+async def delete_variables_schema(
+    request: Request,
+    response: Response,
+    scope: str | None = Query(None),
+) -> DetailResponse:
+    """
+    Delete all variables defined at the specified scope.
+
+    - If a scope is provided, deletes all variables matching that scope.
+    - If no scope is provided, deletes global variables (where scope is None).
+    """
+
+    if scope:
+        try:
+            get_drive_item_metadata(scope)
+        except Exception:
+            raise HTTPException(
+                status_code=404, detail="Scope does not exist in Google Drive"
+            )
+
+    query: dict[str, str | None] = {"scope": scope} if scope else {"scope": None}
+    result = await Variable.get_pymongo_collection().delete_many(query)
+    deleted_count = result.deleted_count
+
+    if deleted_count == 0:
+        return DetailResponse(
+            detail=f"No variables found to delete for scope: {scope or 'global'}"
+        )
+
+    return DetailResponse(
+        detail=f"Successfully deleted {deleted_count} variables for scope: {scope or 'global'}"
     )
 
 
