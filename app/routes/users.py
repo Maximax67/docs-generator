@@ -240,6 +240,7 @@ async def update_user(
             for field in (
                 user_update.email,
                 user_update.is_banned,
+                user_update.role,
             )
         ):
             raise HTTPException(status_code=403, detail="Forbidden")
