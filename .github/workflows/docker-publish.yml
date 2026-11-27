@@ -13,6 +13,15 @@ jobs:
     env:
       FRONTEND_REPO: "https://github.com/Maximax67/docs-generator-frontend.git"
 
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: server1
+            image_repo: docs-generator
+          - target: server2
+            image_repo: docs-generator-kpi
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -36,13 +45,14 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ secrets.DOCKER_USERNAME }}/docs-generator
+          images: ${{ secrets.DOCKER_USERNAME }}/${{ matrix.image_repo }}
           tags: |
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || github.event_name == 'repository_dispatch' }}
             type=ref,event=branch
             type=sha
 
-      - name: Build and push Docker image
+      - name: Build and push Docker image (Server 1)
+        if: matrix.target == 'server1'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -50,8 +60,8 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
           build-args: |
             FRONTEND_REPO=${{ env.FRONTEND_REPO }}
             FRONTEND_SHA=${{ steps.frontend_sha.outputs.sha }}
@@ -59,3 +69,22 @@ jobs:
             NEXT_PUBLIC_FRONTEND_URL=${{ secrets.NEXT_PUBLIC_FRONTEND_URL }}
             NEXT_PUBLIC_SWAGGER_URL=${{ secrets.NEXT_PUBLIC_SWAGGER_URL }}
             NEXT_PUBLIC_POSTMAN_URL=${{ secrets.NEXT_PUBLIC_POSTMAN_URL }}
+
+      - name: Build and push Docker image (Server 2)
+        if: matrix.target == 'server2'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+          build-args: |
+            FRONTEND_REPO=${{ env.FRONTEND_REPO }}
+            FRONTEND_SHA=${{ steps.frontend_sha.outputs.sha }}
+            NEXT_PUBLIC_API_URL=${{ secrets.NEXT_PUBLIC_API_URL_SERVER2 }}
+            NEXT_PUBLIC_FRONTEND_URL=${{ secrets.NEXT_PUBLIC_FRONTEND_URL_SERVER2 }}
+            NEXT_PUBLIC_SWAGGER_URL=${{ secrets.NEXT_PUBLIC_SWAGGER_URL_SERVER2 }}
+            NEXT_PUBLIC_POSTMAN_URL=${{ secrets.NEXT_PUBLIC_POSTMAN_URL_SERVER2 }}
