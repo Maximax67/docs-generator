@@ -17,11 +17,13 @@ class UserCreateRequest(BaseModel):
     role: UserRole = UserRole.USER
 
     @field_validator("first_name", "last_name", mode="before")
-    def strip_whitespace(cls: "UserCreateRequest", v: str | None) -> str | None:
+    @classmethod
+    def strip_whitespace(cls, v: str | None) -> str | None:
         return v.strip() if isinstance(v, str) else v
 
     @field_validator("first_name", "last_name")
-    def validate_name(cls: "UserCreateRequest", v: str | None) -> str | None:
+    @classmethod
+    def validate_name(cls, v: str | None) -> str | None:
         if v and not NAME_REGEX.fullmatch(v):
             raise ValueError("Invalid format")
 
@@ -34,21 +36,26 @@ class UserBatchCreateRequest(BaseModel):
 
 class UserUpdateRequest(BaseModel):
     email: EmailStr | None = None
-    first_name: (
-        Annotated[str, Annotated[str, Field(min_length=1, max_length=32)]] | None
-    ) = None
-    last_name: (
-        Annotated[str, Annotated[str, Field(min_length=1, max_length=32)]] | None
-    ) = None
+    first_name: Annotated[str, Field(min_length=1, max_length=32)] | None = None
+    last_name: Annotated[str, Field(min_length=1, max_length=32)] | None = None
     is_banned: bool | None = None
     role: UserRole | None = None
 
+    @field_validator("email", "role", "is_banned", mode="before")
+    @classmethod
+    def no_explicit_null(cls, v):
+        if v is None:
+            raise ValueError("This field cannot be null")
+        return v
+
     @field_validator("first_name", "last_name", mode="before")
-    def strip_whitespace(cls: "UserUpdateRequest", v: str | None) -> str | None:
+    @classmethod
+    def strip_whitespace(cls, v: str | None) -> str | None:
         return v.strip() if isinstance(v, str) else v
 
     @field_validator("first_name", "last_name")
-    def validate_name(cls: "UserUpdateRequest", v: str | None) -> str | None:
+    @classmethod
+    def validate_name(cls, v: str | None) -> str | None:
         if v and not NAME_REGEX.fullmatch(v):
             raise ValueError("Invalid format")
 

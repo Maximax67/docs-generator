@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pymongo import ReturnDocument
-from beanie import PydanticObjectId
+from beanie import PydanticObjectId, UpdateResponse
 
 from app.enums import UserRole, UserStatus
 from app.limiter import limiter
@@ -214,11 +214,7 @@ async def get_user(
     return user
 
 
-@router.patch(
-    "/{user_id}",
-    response_model=UserResponse,
-    responses=common_responses,
-)
+@router.patch("/{user_id}", response_model=UserResponse, responses=common_responses)
 @limiter.limit("10/minute")
 async def update_user(
     user_id: PydanticObjectId,
@@ -227,37 +223,37 @@ async def update_user(
     response: Response,
     authorized_user: AuthorizedUser = Depends(authorize_user_or_admin),
 ) -> User:
-    if (
-        not authorized_user.is_email_verified
-        and not authorized_user.role == UserRole.ADMIN
-        and not authorized_user.role == UserRole.GOD
-    ):
-        raise HTTPException(status_code=403, detail="Forbidden")
+    is_privileged = authorized_user.role in (UserRole.ADMIN, UserRole.GOD)
 
-    if authorized_user.role == UserRole.USER:
-        if any(
-            field is not None
-            for field in (
-                user_update.email,
-                user_update.is_banned,
-                user_update.role,
-            )
-        ):
-            raise HTTPException(status_code=403, detail="Forbidden")
+    if not authorized_user.is_email_verified and not is_privileged:
+        raise HTTPException(status_code=403, detail="Forbidden")
 
     if authorized_user.role != UserRole.GOD and authorized_user.user_id != user_id:
         raise HTTPException(status_code=403, detail="Forbidden")
 
-    now = datetime.now(timezone.utc)
-    updated_user: User | None = await User.get_pymongo_collection().find_one_and_update(
-        {"_id": user_id},
-        {"$set": {**user_update.model_dump(exclude_unset=True), "updated_at": now}},
-        return_document=ReturnDocument.AFTER,
-    )
-    if not updated_user:
+    update_data = user_update.model_dump(exclude_unset=True, exclude_none=True)
+
+    if not update_data:
+        raise HTTPException(status_code=400, detail="No fields to update")
+
+    # Only GOD may change roles
+    if "role" in update_data and authorized_user.role != UserRole.GOD:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    # Regular users can't touch email or ban status
+    if authorized_user.role == UserRole.USER and {"email", "is_banned"} & update_data.keys():
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    # Nobody bans themselves
+    if update_data.get("is_banned") and authorized_user.user_id == user_id:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    user = await User.get(user_id)
+    if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    return updated_user
+    await user.set({**update_data, "updated_at": datetime.now(timezone.utc)})
+    return user
 
 
 @router.delete(
